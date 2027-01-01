@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "python3 -m venv .venv && .venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.5,<3' && .venv/bin/python -m pip install -r requirements.txt",
+  "buildCommand": ".venv/bin/python export_demo.py",
+  "outputDirectory": "public-demo"
+}

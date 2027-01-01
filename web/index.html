@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-mode="live">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Replay an options hedge and measure the cost of trading more often.">
+  <title>Hedge Replay</title>
+  <script>
+    (() => {
+      let theme;
+      try { theme = localStorage.getItem('hedge-replay-theme'); } catch {}
+      if (theme !== 'light' && theme !== 'dark') {
+        theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="shell mast">
+      <a class="wordmark" href="/">Hedge Replay</a>
+      <nav aria-label="Workspace">
+        <a href="#stress-title">Results</a>
+        <a href="#guide">Model</a>
+        <button id="theme" class="theme-toggle" type="button" aria-pressed="false">Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="intro">
+      <h1>When does a hedge break?</h1>
+      <p>Compare daily and weekly hedging in calm markets, rising volatility, and a sudden price jump.</p>
+    </section>
+    <div class="workspace">
+      <aside aria-labelledby="settings-title">
+        <h2 id="settings-title">Inputs</h2>
+        <form id="experiment">
+          <div class="fields">
+            <label>Starting price (₹)<input name="spot" type="number" value="100" min="25" max="400" step="0.01" required></label>
+            <label>Strike price (₹)<input name="strike" type="number" value="100" min="25" max="400" step="0.01" required></label>
+            <label>Volatility (%)<input name="volatility" type="number" value="25" min="5" max="80" step="0.1" required></label>
+            <label>Fee (basis points)<input name="fee_bps" type="number" value="10" min="0" max="100" step="0.1" required></label>
+            <label>Trading days<input name="days" type="number" value="63" min="10" max="126" step="1" required></label>
+            <label>Simulated paths<select name="paths"><option>512</option><option selected>2048</option><option>8192</option></select></label>
+          </div>
+          <label class="seed">Random seed<input name="seed" type="number" value="42" min="0" max="4294967295" step="1" required></label>
+          <button id="run" class="primary">Run simulation</button>
+          <p id="status" role="status"></p>
+        </form>
+        <div id="demo-controls" hidden>
+          <label>Trading fee<select id="demo-fee"><option value="0">0 bps</option><option value="10" selected>10 bps</option><option value="50">50 bps</option></select></label>
+          <p class="note">Published PyTorch runs use a ₹100 spot and strike, 25% starting volatility, and 63 trading days.</p>
+          <p class="note" id="demo-status" role="status"></p>
+        </div>
+      </aside>
+      <div class="results">
+        <p class="empty" id="empty">Run a simulation to see results.</p>
+        <div id="results" hidden>
+          <section class="comparison stress" aria-labelledby="stress-title">
+            <div class="section-head"><div><h2 id="stress-title">Stress comparison</h2><p>Average P&amp;L in the worst 5% of paths. Select a scenario and strategy to replay its worst outcome.</p></div></div>
+            <div class="table-wrap"><table class="stress-table">
+              <thead><tr><th scope="col">Scenario</th><th scope="col">Unhedged</th><th scope="col">Weekly</th><th scope="col">Daily</th></tr></thead>
+              <tbody id="stress-rows"></tbody>
+            </table></div>
+          </section>
+          <section class="replay" aria-labelledby="replay-title">
+            <div class="section-head">
+              <div><h2 id="replay-title" tabindex="-1">Trade replay</h2><p id="scenario"></p></div>
+              <div class="replay-pickers">
+                <label>Scenario<select id="scenario-picker"><option value="calm">Calm</option><option value="volatile">Volatile</option><option value="jump">Jump</option></select></label>
+                <label class="path-label">Stock path<select id="path"></select></label>
+              </div>
+            </div>
+            <p class="replay-context" id="replay-context"></p>
+            <div class="plot">
+              <div class="graph-label"><span>Stock price</span><span id="spot-now"></span></div>
+              <canvas id="stock" role="img" aria-label="Simulated stock price and strike"></canvas>
+              <div class="graph-label pnl-label"><span>Profit and loss</span><span id="day-now"></span></div>
+              <div class="legend" aria-label="Chart legend">
+                <span><i class="key unhedged"></i>Unhedged</span>
+                <span><i class="key weekly"></i>Weekly</span>
+                <span><i class="key daily"></i>Daily</span>
+              </div>
+              <canvas id="pnl" role="img" aria-label="Profit and loss for the three strategies"></canvas>
+            </div>
+            <div class="controls">
+              <button type="button" id="play" class="secondary">Play</button>
+              <input type="range" id="day" min="0" value="0" aria-label="Trading day">
+            </div>
+            <div class="table-wrap"><table>
+              <caption id="ledger-caption">Trades on day 0</caption>
+              <thead><tr><th scope="col">Strategy</th><th scope="col">Trade</th><th scope="col">Shares held</th><th scope="col">Fee (₹)</th><th scope="col">P&amp;L (₹)</th></tr></thead>
+              <tbody id="ledger"></tbody>
+            </table></div>
+            <p id="settlement" class="note"></p>
+          </section>
+          <section class="comparison" aria-labelledby="compare-title">
+            <div class="section-head"><div><h2 id="compare-title">Results by strategy</h2><p>Final profit and loss after fees</p></div><button type="button" id="download" class="secondary">Export CSV</button></div>
+            <div class="plot">
+              <div class="graph-label"><span>Outcome distribution</span><span>Count per bin</span></div>
+              <canvas id="distribution" role="img" aria-label="Distribution of final profit and loss for the three strategies"></canvas>
+            </div>
+            <div class="table-wrap"><table>
+              <thead><tr><th scope="col">Strategy</th><th scope="col">Mean P&amp;L (₹)</th><th scope="col">5th percentile (₹)</th><th scope="col">Mean fees (₹)</th><th scope="col">Loss rate</th></tr></thead>
+              <tbody id="summary"></tbody>
+            </table></div>
+            <p id="finding" class="note"></p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <section id="guide">
+      <h2>The model</h2>
+      <p id="benchmark-download" class="note" hidden><a href="/benchmark.csv" download>Download the four-seed benchmark</a></p>
+      <details><summary>The option</summary><p>You sell a European call. You receive a premium up front and pay the difference at expiry if the stock finishes above the strike. Delta estimates how much the option price changes when the stock moves by ₹1. The daily and weekly strategies use it to decide how many shares to hold.</p></details>
+      <details><summary>Trading costs and assumptions</summary><p>All three strategies use the same simulated stock paths. The model assumes constant volatility, a 3% annual cash rate, 252 trading days a year, and zero dividends. Weekly rebalancing happens every five trading days. All share trades incur the selected fee, including the final sale. One basis point is 0.01% of the trade value.</p></details>
+      <details><summary>Stress scenarios</summary><p>Calm uses the starting volatility throughout. Volatile doubles the path volatility at mid-run. Jump applies a one-off 20% upward price shock at mid-run. The hedge still uses its original pricing volatility. The scenarios share random shocks and the same starting premium.</p></details>
+      <details><summary>Reading the results</summary><p>Before expiry, P&amp;L includes the estimated cost of closing the option. The stress comparison averages the lowest 5% of simulated P&amp;L values, rounded up to a whole number of paths. The worst replay is the single lowest final P&amp;L for the chosen strategy. Keep the seed fixed to compare fee settings on the same paths.</p></details>
+    </section>
+  </main>
+</body>
+</html>
