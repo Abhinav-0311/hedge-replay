@@ -15,6 +15,7 @@
   --unhedged: #baa99e;
   --weekly: #f4c48d;
   --daily: #f28870;
+  --threshold: #fff0c6;
   --field: #faf6ef;
   --field-border: #d7c4b7;
   --secondary: #f7eee6;
@@ -123,6 +124,7 @@ button { border-radius: 8px; border: 1px solid transparent; padding: 9px 14px; w
 .replay-context { margin: 0 0 9px; color: var(--muted); font-size: 13px; }
 .stress { margin: 0 0 20px; }
 .stress-table { table-layout: fixed; }
+.stress-table { min-width: 360px; }
 .stress-table td { padding-block: 5px; }
 .stress-cell { background: var(--field); color: var(--ink); border-color: var(--rule); width: 100%; text-align: right; padding: 7px 9px; }
 .stress-cell:hover { background: var(--secondary); border-color: var(--copper); }
@@ -137,6 +139,7 @@ button { border-radius: 8px; border: 1px solid transparent; padding: 9px 14px; w
 .key.unhedged { color: var(--unhedged); border-top-style: dashed; }
 .key.weekly { color: var(--weekly); }
 .key.daily { color: var(--daily); }
+.key.threshold { color: var(--threshold); border-top-style: dashed; }
 canvas { display: block; width: 100%; height: 134px; }
 #distribution { height: 201px; }
 .controls { display: flex; align-items: center; gap: 14px; margin: 13px 0 22px; }
@@ -156,6 +159,10 @@ th:first-child { text-align: left; }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; vertical-align: 2px; background: var(--muted); }
 .dot.weekly { background: #a97942; }
 .dot.daily { background: var(--copper); }
+.dot.threshold { background: #a37d36; border-radius: 1px; }
+.decision { margin: 0 0 16px; padding: 10px 12px; border-left: 2px solid var(--copper); background: var(--callout); }
+.decision h3 { margin: 0 0 2px; font-size: 13px; }
+.decision p { margin: 0; color: var(--muted); font-size: 13px; }
 .note { margin-top: 13px; }
 #finding { padding: 11px 13px; border-left: 2px solid var(--copper); background: var(--callout); color: var(--ink); }
 .comparison { margin-top: 20px; }

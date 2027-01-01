@@ -11,6 +11,7 @@ const strategies = [
   {name: 'Unhedged', id: 'unhedged', dash: [5, 4]},
   {name: 'Weekly', id: 'weekly', dash: []},
   {name: 'Daily', id: 'daily', dash: []},
+  {name: 'Threshold', id: 'threshold', dash: [2, 3]},
 ];
 const rupees = new Intl.NumberFormat('en-IN', {style: 'currency', currency: 'INR'});
 const rupeeTicks = new Intl.NumberFormat('en-IN', {
@@ -144,10 +145,11 @@ function drawDistribution() {
   });
   const upper = Math.ceil(Math.max(...bins.flat()) / 3) * 3;
   const y = axes(frame, 0, upper, value => value.toFixed(0));
+  const barWidth = section / strategies.length;
   bins.forEach((counts, index) => {
     ctx.fillStyle = color(strategies[index].id);
     counts.forEach((count, bin) => {
-      ctx.fillRect(left + section * (bin + index / 3), y(count), section / 3 - 0.35, bottom - y(count));
+      ctx.fillRect(left + section * bin + barWidth * index, y(count), barWidth - 0.35, bottom - y(count));
     });
   });
   const zero = left - low / (high - low) * (right - left);
@@ -187,6 +189,18 @@ function renderReplay() {
   byId('settlement').textContent = day === experiment.settings.days
     ? 'At expiry, the option pays out ' + money(option) + ' and any remaining shares are sold.'
     : 'Estimated option liability ' + money(option) + '. Markers on the stock chart show weekly trades.';
+  const threshold = path.strategies.threshold[day];
+  const limit = suite.delta_threshold.toFixed(2);
+  const trade = Math.abs(threshold.trade).toFixed(4);
+  const shares = 'Held ' + threshold.previous_shares.toFixed(4) + ' shares. Target ' +
+    threshold.target_shares.toFixed(4) + '. Gap ' + threshold.gap.toFixed(6) + '. ';
+  const result = {
+    rebalance: shares + 'Met the ' + limit + ' minimum. ' + (threshold.trade > 0 ? 'Bought ' : 'Sold ') + trade + ' shares.',
+    skip: shares + 'Below the ' + limit + ' minimum. Position held.',
+    liquidate: 'At expiry, sold the remaining ' + trade + ' shares. The threshold does not apply at settlement.',
+    settled: 'At expiry, there were no remaining shares to sell.',
+  };
+  byId('threshold-decision').textContent = result[threshold.decision];
   const event = activeScenario === 'volatile' ? 'Path volatility doubles' : 'Price jumps 20%';
   const context = [activeScenario === 'calm' ? 'Constant volatility' : event + ' on day ' + experiment.event_day];
   if (path.worst_for.length) {
@@ -222,10 +236,9 @@ new ResizeObserver(() => {
 }).observe(byId('results'));
 
 byId('download').addEventListener('click', () => {
-  const rows = ['path,unhedged_pnl_inr,weekly_pnl_inr,daily_pnl_inr'];
-  experiment.strategies.unhedged.outcomes.forEach((value, index) => {
-    rows.push([index + 1, value, experiment.strategies.weekly.outcomes[index],
-      experiment.strategies.daily.outcomes[index]].join(','));
+  const rows = [['path', ...strategies.map(strategy => strategy.id + '_pnl_inr')].join(',')];
+  experiment.strategies.unhedged.outcomes.forEach((_, index) => {
+    rows.push([index + 1, ...strategies.map(strategy => experiment.strategies[strategy.id].outcomes[index])].join(','));
   });
   const url = URL.createObjectURL(new Blob([rows.join('\r\n')], {type: 'text/csv'}));
   const link = document.createElement('a');
@@ -254,16 +267,16 @@ function showScenario(name, worstStrategy) {
     ' paths · ' + money(data.premium) + ' starting premium · ' + data.settings.fee_bps + ' bps per trade';
   byId('summary').innerHTML = strategies.map(strategy => {
     const row = data.strategies[strategy.id];
-    return strategyRow(strategy, [money(row.mean), money(row.p05), money(row.mean_fees),
-      (row.loss_rate * 100).toFixed(1) + '%']);
+    return strategyRow(strategy, [money(row.mean), money(row.tail_mean), money(row.mean_fees),
+      row.mean_trades.toFixed(1)]);
   }).join('');
   const daily = data.strategies.daily;
-  const weekly = data.strategies.weekly;
-  const tailDifference = daily.p05 - weekly.p05;
-  const feeDifference = daily.mean_fees - weekly.mean_fees;
+  const threshold = data.strategies.threshold;
+  const tailDifference = threshold.tail_mean - daily.tail_mean;
+  const feeDifference = threshold.mean_fees - daily.mean_fees;
   const compare = value => Math.abs(value) < 0.005 ? 'unchanged' :
     money(Math.abs(value)) + (value > 0 ? ' higher' : ' lower');
-  byId('finding').textContent = 'Daily vs. weekly: 5th-percentile P&L was ' +
+  byId('finding').textContent = 'Threshold vs. daily: average P&L in the worst 5% was ' +
     compare(tailDifference) + ' and the average fee was ' + compare(feeDifference) + '.';
   renderReplay();
   drawDistribution();

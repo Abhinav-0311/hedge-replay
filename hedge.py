@@ -19,6 +19,8 @@ class Experiment(BaseModel):
 RATE = 0.03
 DAYS_PER_YEAR = 252
 STRATEGIES = {"unhedged": None, "weekly": 5, "daily": 1}
+STRESS_STRATEGIES = {**STRATEGIES, "threshold": 1}
+DELTA_THRESHOLD = 0.10
 SCENARIOS = ("calm", "volatile", "jump")
 JUMP_SIZE = 0.20
 
@@ -32,10 +34,11 @@ def call_terms(spot, strike, time, volatility):
     return price, delta
 
 
-def hedge(prices, settings, interval, premium, capture=8):
+def hedge(prices, settings, interval, premium, capture=8, threshold=None):
     cash = torch.full_like(prices[:, 0], premium)
     shares = torch.zeros_like(cash)
     fees_paid = torch.zeros_like(cash)
+    trade_count = torch.zeros_like(cash)
     growth = math.exp(RATE / DAYS_PER_YEAR)
     fee_rate = settings.fee_bps / 10_000
     replay = []
@@ -44,31 +47,46 @@ def hedge(prices, settings, interval, premium, capture=8):
         spot = prices[:, day]
         if day:
             cash = cash * growth
+        previous_shares = shares
         if day == settings.days:
             option = (spot - settings.strike).clamp(min=0)
-            target = torch.zeros_like(shares)
+            delta = torch.zeros_like(shares)
+            target = delta
         else:
             option, delta = call_terms(
                 spot, settings.strike, (settings.days - day) / DAYS_PER_YEAR,
                 settings.volatility,
             )
             target = delta if interval and day % interval == 0 else shares
+            if threshold is not None:
+                target = torch.where((delta - shares).abs() >= threshold, delta, shares)
 
         trade = target - shares
         fee = trade.abs() * spot * fee_rate
         cash = cash - trade * spot - fee
         fees_paid = fees_paid + fee
+        trade_count = trade_count + (trade != 0)
         shares = target
         pnl = cash + shares * spot - option
         if capture:
-            replay.append(torch.stack((pnl[:capture], shares[:capture], trade[:capture],
-                                       fee[:capture], cash[:capture], option[:capture])))
+            columns = (pnl, shares, trade, fee, cash, option)
+            if threshold is not None:
+                columns += (previous_shares, delta, (delta - previous_shares).abs())
+            replay.append(torch.stack([column[:capture] for column in columns]))
 
     if not capture:
-        return pnl, fees_paid, []
+        return pnl, fees_paid, trade_count, []
     trails = torch.stack(replay, dim=0).permute(2, 0, 1).tolist()
     keys = ("pnl", "shares", "trade", "fee", "cash", "option")
-    return pnl, fees_paid, [[dict(zip(keys, row)) for row in path] for path in trails]
+    if threshold is not None:
+        keys += ("previous_shares", "target_shares", "gap")
+    ledger = [[dict(zip(keys, row)) for row in path] for path in trails]
+    if threshold is not None:
+        for path in ledger:
+            for row in path[:-1]:
+                row["decision"] = "rebalance" if row["gap"] >= threshold else "skip"
+            path[-1]["decision"] = "liquidate" if path[-1]["trade"] else "settled"
+    return pnl, fees_paid, trade_count, ledger
 
 
 def draw_shocks(settings):
@@ -90,14 +108,17 @@ def stock_paths(settings, shocks, scenario="calm"):
     return torch.cat((start, future), dim=1)
 
 
-def analyze(settings, prices, include_worst=False):
+def analyze(settings, prices, include_worst=False, capture=8):
     premium, _ = call_terms(prices[0, 0], settings.strike, settings.days / DAYS_PER_YEAR, settings.volatility)
 
     strategies = {}
     worst_paths = {}
-    replays = [{"spot": path, "strategies": {}} for path in prices[:8].tolist()]
-    for name, interval in STRATEGIES.items():
-        pnl, fees, trails = hedge(prices, settings, interval, premium.item())
+    replays = [{"spot": path, "strategies": {}} for path in prices[:capture].tolist()]
+    policies = STRESS_STRATEGIES if include_worst else STRATEGIES
+    for name, interval in policies.items():
+        threshold = DELTA_THRESHOLD if name == "threshold" else None
+        pnl, fees, count_trades, trails = hedge(prices, settings, interval, premium.item(),
+                                                capture=capture, threshold=threshold)
         strategies[name] = {
             "mean": pnl.mean().item(),
             "p05": torch.quantile(pnl, 0.05).item(),
@@ -108,12 +129,13 @@ def analyze(settings, prices, include_worst=False):
         if include_worst:
             count = max(1, (settings.paths + 19) // 20)
             strategies[name]["tail_mean"] = torch.topk(pnl, count, largest=False).values.mean().item()
+            strategies[name]["mean_trades"] = count_trades.mean().item()
             index = int(pnl.argmin())
             strategies[name]["worst_path"] = index
             worst_paths.setdefault(index, []).append(name)
         for replay, trail in zip(replays, trails):
             replay["strategies"][name] = trail
-    if include_worst:
+    if include_worst and capture:
         for index, replay in enumerate(replays):
             replay["path_index"] = index
             replay["worst_for"] = worst_paths.get(index, [])
@@ -123,8 +145,9 @@ def analyze(settings, prices, include_worst=False):
             additional = [{"path_index": index, "spot": path, "strategies": {},
                            "worst_for": worst_paths[index]}
                           for index, path in zip(extra, selected.tolist())]
-            for name, interval in STRATEGIES.items():
-                _, _, trails = hedge(selected, settings, interval, premium.item())
+            for name, interval in policies.items():
+                threshold = DELTA_THRESHOLD if name == "threshold" else None
+                _, _, _, trails = hedge(selected, settings, interval, premium.item(), threshold=threshold)
                 for replay, trail in zip(additional, trails):
                     replay["strategies"][name] = trail
             replays.extend(additional)
@@ -143,11 +166,11 @@ def simulate(settings):
 
 
 @torch.inference_mode()
-def stress_test(settings):
+def stress_test(settings, capture=8):
     shocks = draw_shocks(settings)
     scenarios = {}
     for name in SCENARIOS:
-        result = analyze(settings, stock_paths(settings, shocks, name), include_worst=True)
+        result = analyze(settings, stock_paths(settings, shocks, name), include_worst=True, capture=capture)
         result["event_day"] = None if name == "calm" else (settings.days + 1) // 2
         scenarios[name] = result
-    return {"scenarios": scenarios}
+    return {"scenarios": scenarios, "delta_threshold": DELTA_THRESHOLD}

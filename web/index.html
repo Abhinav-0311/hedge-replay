@@ -32,8 +32,8 @@
   </header>
   <main class="shell">
     <section class="intro">
-      <h1>When does a hedge break?</h1>
-      <p>Compare daily and weekly hedging in calm markets, rising volatility, and a sudden price jump.</p>
+      <h1>When is a hedge worth trading?</h1>
+      <p>Compare daily, weekly, and threshold hedges across calm, volatile, and jump scenarios.</p>
     </section>
     <div class="workspace">
       <aside aria-labelledby="settings-title">
@@ -62,8 +62,8 @@
         <div id="results" hidden>
           <section class="comparison stress" aria-labelledby="stress-title">
             <div class="section-head"><div><h2 id="stress-title">Stress comparison</h2><p>Average P&amp;L in the worst 5% of paths. Select a scenario and strategy to replay its worst outcome.</p></div></div>
-            <div class="table-wrap"><table class="stress-table">
-              <thead><tr><th scope="col">Scenario</th><th scope="col">Unhedged</th><th scope="col">Weekly</th><th scope="col">Daily</th></tr></thead>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Scenario and strategy results"><table class="stress-table">
+              <thead><tr><th scope="col">Scenario</th><th scope="col">Unhedged</th><th scope="col">Weekly</th><th scope="col">Daily</th><th scope="col">Threshold</th></tr></thead>
               <tbody id="stress-rows"></tbody>
             </table></div>
           </section>
@@ -84,12 +84,17 @@
                 <span><i class="key unhedged"></i>Unhedged</span>
                 <span><i class="key weekly"></i>Weekly</span>
                 <span><i class="key daily"></i>Daily</span>
+                <span><i class="key threshold"></i>Threshold</span>
               </div>
-              <canvas id="pnl" role="img" aria-label="Profit and loss for the three strategies"></canvas>
+              <canvas id="pnl" role="img" aria-label="Profit and loss by strategy"></canvas>
             </div>
             <div class="controls">
               <button type="button" id="play" class="secondary">Play</button>
               <input type="range" id="day" min="0" value="0" aria-label="Trading day">
+            </div>
+            <div class="decision">
+              <h3>Threshold decision</h3>
+              <p id="threshold-decision"></p>
             </div>
             <div class="table-wrap"><table>
               <caption id="ledger-caption">Trades on day 0</caption>
@@ -102,10 +107,10 @@
             <div class="section-head"><div><h2 id="compare-title">Results by strategy</h2><p>Final profit and loss after fees</p></div><button type="button" id="download" class="secondary">Export CSV</button></div>
             <div class="plot">
               <div class="graph-label"><span>Outcome distribution</span><span>Count per bin</span></div>
-              <canvas id="distribution" role="img" aria-label="Distribution of final profit and loss for the three strategies"></canvas>
+              <canvas id="distribution" role="img" aria-label="Distribution of final profit and loss by strategy"></canvas>
             </div>
             <div class="table-wrap"><table>
-              <thead><tr><th scope="col">Strategy</th><th scope="col">Mean P&amp;L (₹)</th><th scope="col">5th percentile (₹)</th><th scope="col">Mean fees (₹)</th><th scope="col">Loss rate</th></tr></thead>
+              <thead><tr><th scope="col">Strategy</th><th scope="col">Mean P&amp;L (₹)</th><th scope="col">Worst 5% (₹)</th><th scope="col">Mean fees (₹)</th><th scope="col">Mean trades</th></tr></thead>
               <tbody id="summary"></tbody>
             </table></div>
             <p id="finding" class="note"></p>
@@ -115,9 +120,9 @@
     </div>
     <section id="guide">
       <h2>The model</h2>
-      <p id="benchmark-download" class="note" hidden><a href="/benchmark.csv" download>Download the four-seed benchmark</a></p>
-      <details><summary>The option</summary><p>You sell a European call. You receive a premium up front and pay the difference at expiry if the stock finishes above the strike. Delta estimates how much the option price changes when the stock moves by ₹1. The daily and weekly strategies use it to decide how many shares to hold.</p></details>
-      <details><summary>Trading costs and assumptions</summary><p>All three strategies use the same simulated stock paths. The model assumes constant volatility, a 3% annual cash rate, 252 trading days a year, and zero dividends. Weekly rebalancing happens every five trading days. All share trades incur the selected fee, including the final sale. One basis point is 0.01% of the trade value.</p></details>
+      <p id="benchmark-download" class="note" hidden><a href="/benchmark.csv" download>Download the 12-seed benchmark</a></p>
+      <details><summary>The option and hedge rules</summary><p>You sell a European call. You receive a premium up front and pay the difference at expiry if the stock finishes above the strike. Delta gives the target share position. The threshold hedge checks it daily and trades when the target differs from its position by at least 0.10 shares. All hedges close their share positions at expiry.</p></details>
+      <details><summary>Trading costs and assumptions</summary><p>All strategies use the same simulated stock paths. The hedge assumes constant volatility, a 3% annual cash rate, 252 trading days a year, and zero dividends. Weekly rebalancing happens every five trading days. All share trades incur the selected fee, including the final sale. One basis point is 0.01% of the trade value.</p></details>
       <details><summary>Stress scenarios</summary><p>Calm uses the starting volatility throughout. Volatile doubles the path volatility at mid-run. Jump applies a one-off 20% upward price shock at mid-run. The hedge still uses its original pricing volatility. The scenarios share random shocks and the same starting premium.</p></details>
       <details><summary>Reading the results</summary><p>Before expiry, P&amp;L includes the estimated cost of closing the option. The stress comparison averages the lowest 5% of simulated P&amp;L values, rounded up to a whole number of paths. The worst replay is the single lowest final P&amp;L for the chosen strategy. Keep the seed fixed to compare fee settings on the same paths.</p></details>
     </section>

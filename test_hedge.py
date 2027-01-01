@@ -5,7 +5,7 @@ import torch
 from fastapi.testclient import TestClient
 
 from app import app
-from hedge import DAYS_PER_YEAR, RATE, Experiment, call_terms, hedge, stress_test
+from hedge import DAYS_PER_YEAR, DELTA_THRESHOLD, RATE, Experiment, call_terms, hedge, stress_test
 
 
 class HedgeTests(unittest.TestCase):
@@ -17,14 +17,14 @@ class HedgeTests(unittest.TestCase):
     def test_unhedged_expiry(self):
         settings = Experiment(days=10)
         prices = torch.tensor([[100.0] * 10 + [120.0]], dtype=torch.float64)
-        pnl, fees, _ = hedge(prices, settings, None, 5)
+        pnl, fees, _, _ = hedge(prices, settings, None, 5)
         self.assertAlmostEqual(pnl.item(), 5 * math.exp(RATE * 10 / DAYS_PER_YEAR) - 20)
         self.assertEqual(fees.item(), 0)
 
     def test_ledger_reconciles_cash_and_fees(self):
         settings = Experiment(days=10, fee_bps=10)
         prices = torch.linspace(100, 120, 11, dtype=torch.float64).unsqueeze(0)
-        pnl, fees, trails = hedge(prices, settings, 5, 5)
+        pnl, fees, _, trails = hedge(prices, settings, 5, 5)
         cash, shares, expected_fees = 5, 0, 0
         for day, row in enumerate(trails[0]):
             spot = prices[0, day].item()
@@ -85,6 +85,23 @@ class HedgeTests(unittest.TestCase):
             self.assertEqual(base[name]["strategies"]["unhedged"], high[name]["strategies"]["unhedged"])
             self.assertLess(high[name]["strategies"]["daily"]["tail_mean"],
                             base[name]["strategies"]["daily"]["tail_mean"])
+
+    def test_threshold_replays_trade_skip_and_liquidation(self):
+        settings = Experiment(days=10)
+        prices = torch.tensor([[100, 100, 100, 110, 110, 110, 95, 95, 102, 102, 102]],
+                              dtype=torch.float64)
+        _, _, trades, trails = hedge(prices, settings, 1, 5, threshold=DELTA_THRESHOLD)
+        path = trails[0]
+        self.assertEqual(path[0]["decision"], "rebalance")
+        self.assertEqual(path[1]["decision"], "skip")
+        self.assertEqual(path[3]["decision"], "rebalance")
+        self.assertEqual(path[-1]["decision"], "liquidate")
+        self.assertEqual(path[-1]["shares"], 0)
+        self.assertEqual(trades.item(), sum(row["trade"] != 0 for row in path))
+        for row in path[:-1]:
+            self.assertAlmostEqual(row["gap"], abs(row["target_shares"] - row["previous_shares"]))
+            expected = row["target_shares"] if row["gap"] >= DELTA_THRESHOLD else row["previous_shares"]
+            self.assertEqual(row["shares"], expected)
 
 
 if __name__ == "__main__":
