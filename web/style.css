@@ -67,7 +67,8 @@ header { border-bottom: 1px solid var(--rule); }
 .mast { min-height: 65px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .mast a { text-decoration: none; }
 .mast a:hover { color: var(--copper); }
-.wordmark { font-weight: 680; letter-spacing: -.045em; font-size: 20px; white-space: nowrap; }
+.wordmark { display: inline-flex; align-items: center; gap: 9px; font-weight: 680; letter-spacing: -.045em; font-size: 20px; white-space: nowrap; }
+.wordmark img { flex: none; }
 .mast nav { display: flex; gap: clamp(12px, 3vw, 26px); align-items: center; color: var(--muted); font-size: 14px; }
 .theme-toggle { color: var(--ink); min-height: 40px; background: var(--surface); border-color: var(--field-border); font-size: 13px; }
 .theme-toggle:hover, .theme-toggle[aria-pressed=true] { background: var(--secondary); }
@@ -182,6 +183,8 @@ details p { padding: 8px 0; color: var(--muted); }
 @media (max-width: 510px) {
   .mast { min-height: 58px; }
   .mast nav { gap: 10px; font-size: 13px; }
+  .wordmark { gap: 6px; font-size: 18px; }
+  .wordmark img { width: 26px; height: 26px; }
   .theme-toggle { padding-inline: 8px; }
   .intro { padding-bottom: 25px; }
   .intro p { font-size: 14px; }
@@ -193,4 +196,7 @@ details p { padding: 8px 0; color: var(--muted); }
   .plot { padding-inline: 9px; }
   table { font-size: 11px; }
   th, td { padding-inline: 4px; }
+}
+@media (max-width: 375px) {
+  .mast { flex-wrap: wrap; gap: 4px 12px; padding-block: 8px; }
 }

@@ -24,7 +24,7 @@ def compact(value):
 def main():
     runs = DESTINATION / "runs"
     runs.mkdir(parents=True, exist_ok=True)
-    for filename in ("app.js", "style.css"):
+    for filename in ("app.js", "style.css", "hedge-replay-logo.svg"):
         shutil.copyfile(ROOT / "web" / filename, DESTINATION / filename)
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     (DESTINATION / "index.html").write_text(
